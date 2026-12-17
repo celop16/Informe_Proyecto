@@ -182,6 +182,46 @@ Los resultados permitieron comprobar la correcta inserción de vértices y arist
 
 Adicionalmente, se verificó que la modificación del estado de una arista se reflejara en ambas estructuras, debido a que comparten referencias a los mismos objetos en memoria.
 
+\subsection{Interfaz gráfica e integración del sistema}
+
+La interfaz permite que cualquier persona cargue una red logística, ejecute los análisis y entienda los resultados sin usar la consola. Reúne en una sola ventana el trabajo de todo el equipo: el modelo de la red, los algoritmos de recorrido, el cálculo de la red troncal y la lectura de archivos. Se desarrolló en Python con la biblioteca Tkinter y se inicia ejecutando el archivo \texttt{main.py}.
+
+\subsubsection{Organización de la ventana}
+
+La ventana se divide en tres zonas:
+
+\begin{itemize}
+    \item \textbf{Barra superior:} contiene el botón \emph{Cargar red}, los selectores de origen y destino, y los botones \emph{Ver lista} y \emph{Ver matriz}.
+    \item \textbf{Zona central:} muestra el dibujo de la red. Cada tipo de ubicación tiene su propia forma y color: bodegas (cuadrado azul), centros (hexágono violeta) y puntos de entrega (círculo verde). Las vías se representan con flechas que indican su sentido y están rotuladas con su costo y capacidad. Las vías cerradas aparecen con línea discontinua. Una leyenda ubicada bajo el dibujo explica estos símbolos.
+    \item \textbf{Panel derecho:} presenta los resultados de cada operación en un texto claro, sin tecnicismos, e incluye la lista y la matriz de adyacencia.
+\end{itemize}
+
+A la izquierda del dibujo se ubican los botones de los tres cálculos: BFS, DFS y Kruskal.
+
+\subsubsection{Funcionamiento}
+
+\paragraph{Carga de la red.} Al pulsar \emph{Cargar red}, el programa solicita primero el archivo de nodos y luego el de aristas. Con ellos construye la red y la mantiene como la única red activa de la sesión. Al cargar una nueva, se borran los resultados y los resaltados anteriores, y los selectores se actualizan con los nodos disponibles. Si el usuario cancela la operación o el archivo contiene errores, la red anterior se conserva y el sistema informa el motivo del problema para que pueda corregirse.
+
+\paragraph{Ruta con menos tramos (BFS).} El usuario elige un origen y un destino. El sistema resalta la ruta sobre el dibujo y la presenta en el panel, junto con el número de tramos y de paradas intermedias. Si no existe camino, muestra el mensaje <<Sin ruta>>.
+
+\paragraph{Alcance y ciclos (DFS).} A partir de un origen, el sistema indica qué ubicaciones pueden alcanzarse y cuáles no. También informa los nodos aislados, los grupos de la red y si existe algún ciclo dirigido. Las ubicaciones alcanzables se resaltan y las demás se atenúan.
+
+\paragraph{Red troncal (Kruskal).} Calcula la red de menor costo que conecta bodegas y centros. El dibujo cambia a una vista sin flechas donde solo se destacan las vías elegidas, y el panel muestra el costo total. Si no es posible conectar todas las ubicaciones, el resultado se identifica como parcial. Un botón permite volver a la vista completa de la red.
+
+\paragraph{Consulta de estructuras.} El botón \emph{Ver lista} muestra, para cada origen, sus destinos con costo y capacidad, e incluye los nodos sin salidas. El botón \emph{Ver matriz} presenta una tabla donde las filas son orígenes y las columnas, destinos. En ella se distingue una vía de costo cero de una conexión inexistente, y se marcan las vías cerradas.
+
+\subsubsection{Verificación del funcionamiento}
+
+La aplicación se probó con la red de demostración, compuesta por cinco ubicaciones y cuatro vías, y se obtuvieron los resultados esperados:
+
+\begin{itemize}
+    \item \textbf{BFS:} la ruta de B01 a P01 pasa por C02 y tiene una parada intermedia. Hacia P02 no existe ruta.
+    \item \textbf{DFS:} desde B01 se alcanzan cuatro ubicaciones, P02 queda aislado, se identifican dos grupos y no hay ciclos dirigidos.
+    \item \textbf{Kruskal:} la red troncal queda formada por las vías C01--C02 y B01--C01, con un costo total de 6.
+\end{itemize}
+
+También se comprobaron los casos límite. Al agregar una vía de regreso, DFS detecta el ciclo. Al cerrar vías, Kruskal advierte que la red troncal queda desconectada. Además, la ventana continúa funcionando al iniciar sin red, al cancelar una carga y al abrir un archivo inválido.
+
 \section{Equations}\label{sec3}
 \subsection{Análisis de complejidad de las estructuras de representación}
 
