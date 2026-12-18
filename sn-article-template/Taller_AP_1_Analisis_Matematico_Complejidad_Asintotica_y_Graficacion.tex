@@ -176,11 +176,169 @@ Asimismo, se implementó un diccionario auxiliar de índices que permite relacio
 
 \subsubsection{Verificación del funcionamiento}
 
-Para verificar el funcionamiento de las estructuras implementadas, se utilizó un grafo de prueba compuesto por siete vértices y cinco aristas dirigidas, incluyendo un nodo aislado.
+Para verificar el funcionamiento de las estructuras implementadas, se utilizó un grafo de prueba compuesto por cinco vértices y cuatro aristas dirigidas, incluyendo un nodo aislado.
 
 Los resultados permitieron comprobar la correcta inserción de vértices y aristas, la identificación de conexiones inexistentes, el manejo de nodos aislados y la consistencia entre ambas representaciones del grafo.
 
 Adicionalmente, se verificó que la modificación del estado de una arista se reflejara en ambas estructuras, debido a que comparten referencias a los mismos objetos en memoria.
+\subsection{Carga de datos y red troncal de costo mínimo}
+
+Sobre el núcleo de grafos se implementó la entrada de datos externa y el cálculo de la red troncal mediante cinco archivos: \texttt{nodos.csv} y \texttt{aristas.csv}, que contienen la red de demostración, y \texttt{cargador.py}, \texttt{union\_find.py} y \texttt{kruskal.py}. La red de demostración tiene cinco nodos (una bodega, dos centros y dos puntos de entrega) y cuatro aristas dirigidas, y el nodo \texttt{P02} no se conecta con ningún otro. Solo se utilizó la biblioteca estándar de Python (\texttt{csv}, \texttt{math} y \texttt{os}); los algoritmos son propios, sin bibliotecas de grafos.
+
+\subsubsection{Carga de la red desde archivos CSV}
+
+La función \texttt{cargar\_grafo} construye un \texttt{Grafo} nuevo a partir de los dos archivos. Registra primero los nodos y después las aristas, porque \texttt{agregar\_arista} exige que ambos extremos existan, y los nodos sin conexiones se conservan en el grafo. El grafo se devuelve solo cuando toda la carga termina correctamente, de modo que, si ocurre un error, la interfaz puede conservar la red anterior.
+
+\begin{lstlisting}[language=Python, basicstyle=\ttfamily\footnotesize, breaklines=true, columns=fullflexible, caption={Función principal del cargador.}]
+def cargar_grafo(ruta_nodos, ruta_aristas):
+    grafo = Grafo()
+    _cargar_nodos(grafo, ruta_nodos)
+    _cargar_aristas(grafo, ruta_aristas, os.path.basename(ruta_nodos))
+    return grafo
+\end{lstlisting}
+
+Los archivos se leen con \texttt{csv.DictReader}, que toma la primera línea como nombres de columna, y se abren con la codificación \texttt{utf-8-sig} para aceptar también archivos guardados desde Excel. Antes de leer las filas se comprueba que estén todas las columnas requeridas. La función \texttt{\_cargar\_nodos} convierte el tipo de cada nodo con \texttt{TipoNodo(valor)} y lo registra con \texttt{agregar\_nodo}. La función \texttt{\_cargar\_aristas} verifica que el origen y el destino existan en el grafo, convierte el costo a \texttt{float}, la capacidad a \texttt{int} y el estado a booleano, y registra cada \texttt{Arista} con \texttt{agregar\_arista}.
+
+\begin{lstlisting}[language=Python, basicstyle=\ttfamily\footnotesize, breaklines=true, columns=fullflexible, caption={Registro de las aristas desde \texttt{aristas.csv}.}]
+def _cargar_aristas(grafo, ruta, nombre_archivo_nodos):
+    archivo = os.path.basename(ruta)
+    for fila, datos in _leer_filas(ruta, COLUMNAS_ARISTAS):
+        try:
+            origen = _texto_obligatorio(datos, "origen")
+            destino = _texto_obligatorio(datos, "destino")
+            if grafo.obtener_nodo(origen) is None:
+                raise ValueError(f"El origen {origen} no figura en {nombre_archivo_nodos}")
+            if grafo.obtener_nodo(destino) is None:
+                raise ValueError(f"El destino {destino} no figura en {nombre_archivo_nodos}")
+
+            costo = _numero(datos, "costo_distancia", float)
+            capacidad = _numero(datos, "capacidad_max", int)
+            activa = _booleano(datos, "activa")
+
+            grafo.agregar_arista(Arista(origen, destino, costo, capacidad, activa))
+        except ValueError as error:
+            raise ValueError(f"{archivo}, fila {fila}. {error}") from None
+\end{lstlisting}
+
+La columna \texttt{activa} se interpreta con una función propia que compara el texto de forma explícita, porque la conversión directa \texttt{bool("false")} produciría \texttt{True}, ya que cualquier cadena no vacía se evalúa como verdadera.
+
+\begin{lstlisting}[language=Python, basicstyle=\ttfamily\footnotesize, breaklines=true, columns=fullflexible, caption={Conversión explícita de \texttt{true} y \texttt{false}.}]
+def _booleano(datos, columna):
+    texto = _texto_obligatorio(datos, columna).lower()
+    if texto == "true":
+        return True
+    if texto == "false":
+        return False
+    raise ValueError(f"'{columna}' debe ser true o false y se recibio '{texto}'")
+\end{lstlisting}
+
+Cuando una fila es inválida se lanza un \texttt{ValueError} que indica el archivo, el número de fila y el motivo; por ejemplo, \texttt{aristas.csv, fila 3. El destino X99 no figura en nodos.csv}. Si el error proviene de las clases del núcleo, como un identificador duplicado o una arista repetida, se conserva su motivo original. El cargador no abre ventanas ni solicita datos por consola, por lo que la interfaz solo necesita capturar la excepción y mostrar el mensaje.
+
+\subsubsection{Conjuntos disjuntos (Union-Find)}
+
+La clase \texttt{UnionFind} mantiene conjuntos disjuntos de identificadores y permite a Kruskal saber si dos nodos ya están conectados. Utiliza dos diccionarios: \texttt{\_padre}, donde cada identificador comienza siendo su propio padre, es decir, su propio conjunto, y \texttt{\_rango}, que guarda la altura aproximada de cada árbol. El método \texttt{find} sube por los padres hasta la raíz y luego hace que todos los nodos del camino apunten directamente a ella (compresión de caminos). El método \texttt{union} busca las raíces de ambos identificadores: si coinciden, devuelve \texttt{False} porque ya estaban unidos; si no, cuelga el árbol de menor rango bajo el de mayor rango y devuelve \texttt{True}.
+
+\begin{lstlisting}[language=Python, basicstyle=\ttfamily\footnotesize, breaklines=true, columns=fullflexible, caption={Clase \texttt{UnionFind}.}]
+class UnionFind:
+    def __init__(self, ids):
+        self._padre = {id_nodo: id_nodo for id_nodo in ids}
+        self._rango = {id_nodo: 0 for id_nodo in self._padre}
+
+    def find(self, id_nodo):
+        if id_nodo not in self._padre:
+            raise ValueError(f"El ID {id_nodo} no esta en el conjunto")
+
+        raiz = id_nodo
+        while self._padre[raiz] != raiz:
+            raiz = self._padre[raiz]
+
+        while self._padre[id_nodo] != raiz:
+            siguiente = self._padre[id_nodo]
+            self._padre[id_nodo] = raiz
+            id_nodo = siguiente
+
+        return raiz
+
+    def union(self, a, b):
+        raiz_a = self.find(a)
+        raiz_b = self.find(b)
+        if raiz_a == raiz_b:
+            return False
+
+        if self._rango[raiz_a] < self._rango[raiz_b]:
+            raiz_a, raiz_b = raiz_b, raiz_a
+        self._padre[raiz_b] = raiz_a
+        if self._rango[raiz_a] == self._rango[raiz_b]:
+            self._rango[raiz_a] += 1
+        return True
+\end{lstlisting}
+
+\subsubsection{Red troncal mediante el algoritmo de Kruskal}
+
+La función \texttt{kruskal} calcula la red troncal de menor costo que une las bodegas y los centros, tratando la red como no dirigida. Primero se seleccionan los nodos de tipo \texttt{BODEGA} y \texttt{CENTRO}, cuya cantidad es $n$; los puntos de entrega quedan fuera del cálculo. Luego se conservan solo las aristas activas con ambos extremos en ese conjunto y se ordenan por costo ascendente. Finalmente se recorren en ese orden y se elige cada arista cuando \texttt{union} devuelve \texttt{True}, acumulando su costo; si devuelve \texttt{False}, la arista cerraría un ciclo y se descarta. Como un árbol que une $n$ nodos tiene $n-1$ aristas, el recorrido termina al elegir esa cantidad.
+
+La función devuelve la tupla \texttt{(aristas, costo\_total, conectado)}, donde \texttt{conectado} es verdadero si se eligieron $n-1$ aristas. Si la red troncal no es conexa, devuelve el bosque parcial encontrado y \texttt{conectado} en \texttt{False}. Las aristas devueltas conservan su sentido original.
+
+\begin{lstlisting}[language=Python, basicstyle=\ttfamily\footnotesize, breaklines=true, columns=fullflexible, caption={Función \texttt{kruskal}.}]
+def kruskal(grafo):
+    ids_troncales = {
+        nodo.id_nodo
+        for nodo in grafo.obtener_nodos()
+        if nodo.tipo in (TipoNodo.BODEGA, TipoNodo.CENTRO)
+    }
+    n = len(ids_troncales)
+
+    if n == 0:
+        return [], 0, False
+
+    candidatas = [
+        arista
+        for arista in grafo.obtener_aristas()
+        if arista.activa
+        and arista.origen in ids_troncales
+        and arista.destino in ids_troncales
+    ]
+
+    candidatas.sort(key=lambda arista: arista.costo)
+
+    conjuntos = UnionFind(ids_troncales)
+    elegidas = []
+    costo_total = 0
+    for arista in candidatas:
+        if conjuntos.union(arista.origen, arista.destino):
+            elegidas.append(arista)
+            costo_total += arista.costo
+            if len(elegidas) == n - 1:
+                break
+
+    conectado = len(elegidas) == n - 1
+    return elegidas, costo_total, conectado
+\end{lstlisting}
+
+Con la red de demostración, la red troncal la forman \texttt{B01}, \texttt{C01} y \texttt{C02}. La arista \texttt{C02}$\rightarrow$\texttt{P01} se excluye por terminar en un punto de entrega; se eligen \texttt{C01}$\rightarrow$\texttt{C02} (costo 2) y \texttt{B01}$\rightarrow$\texttt{C01} (costo 4), con lo que se alcanzan las $n-1=2$ aristas y el costo total es 6. La arista \texttt{B01}$\rightarrow$\texttt{C02} (costo 9) habría sido descartada, porque sus extremos ya están en el mismo grupo.
+
+\subsubsection{Verificación de la carga y de Kruskal}
+
+Se verificó el funcionamiento con la red de demostración y con copias modificadas de los archivos para provocar errores (Tabla~\ref{tab:verificacion_kruskal}). Además, se probó el cargador con diferentes archivos inválidos, entre ellos un destino inexistente, un valor de \texttt{activa} distinto de \texttt{true} y \texttt{false}, un costo no numérico, una arista repetida, una columna faltante, un archivo vacío y un archivo que no estaba en UTF-8; en todos los casos se obtuvo un mensaje con el archivo, la fila y el motivo.
+
+\begin{table}[htbp]
+\centering
+\caption{Resultados de Kruskal en la red de demostración y en los casos borde.}
+\label{tab:verificacion_kruskal}
+\begin{tabular}{p{3.0cm}p{3.6cm}cc}
+\hline
+\textbf{Caso} & \textbf{Aristas elegidas} & \textbf{Costo} & \textbf{Conectado} \\
+\hline
+Red de demostración & \texttt{C01}$\rightarrow$\texttt{C02}, \texttt{B01}$\rightarrow$\texttt{C01} & 6 & \texttt{True} \\
+Vías \texttt{B01}$\rightarrow$\texttt{C02} y \texttt{C01}$\rightarrow$\texttt{C02} cerradas & \texttt{B01}$\rightarrow$\texttt{C01} & 4 & \texttt{False} \\
+Se añade \texttt{C02}$\rightarrow$\texttt{B01} con costo 1 & \texttt{C02}$\rightarrow$\texttt{B01}, \texttt{C01}$\rightarrow$\texttt{C02} & 3 & \texttt{True} \\
+Red vacía ($n=0$) & Ninguna & 0 & \texttt{False} \\
+Un solo nodo troncal ($n=1$) & Ninguna & 0 & \texttt{True} \\
+\hline
+\end{tabular}
+\end{table}
+
+En el segundo caso, \texttt{C02} queda fuera de la red troncal y el resultado es parcial. En el tercero existen \texttt{B01}$\rightarrow$\texttt{C02} y \texttt{C02}$\rightarrow$\texttt{B01}, y \texttt{UnionFind} impide elegir ambas porque la segunda cerraría un ciclo.
 
 \section{Equations}\label{sec3}
 \subsection{Análisis de complejidad de las estructuras de representación}
